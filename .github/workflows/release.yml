@@ -1,0 +1,111 @@
+name: CI and Release
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artifact-name: ${{ steps.version.outputs.artifact-name }}
+      artifact-path: ${{ steps.version.outputs.artifact-path }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: gradle
+
+      - name: Read release version
+        id: version
+        shell: bash
+        run: |
+          version="$(sed -n 's/^mod_version=//p' gradle.properties)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::gradle.properties contains an invalid mod_version: $version"
+            exit 1
+          fi
+
+          artifact_name="blocklingo-$version"
+          artifact_path="build/libs/$artifact_name.jar"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "artifact-name=$artifact_name" >> "$GITHUB_OUTPUT"
+          echo "artifact-path=$artifact_path" >> "$GITHUB_OUTPUT"
+
+      - name: Build and test
+        run: ./gradlew build --no-daemon
+
+      - name: Verify runtime JAR
+        shell: bash
+        run: |
+          test -f "${{ steps.version.outputs.artifact-path }}"
+          unzip -t "${{ steps.version.outputs.artifact-path }}"
+
+      - name: Upload runtime JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.artifact-name }}
+          path: ${{ steps.version.outputs.artifact-path }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  release:
+    name: Publish release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: v${{ needs.build.outputs.version }}
+
+    steps:
+      - name: Check whether the release exists
+        id: release
+        shell: bash
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release $RELEASE_TAG already exists; skipping publication."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download runtime JAR
+        if: steps.release.outputs.exists == 'false'
+        uses: actions/download-artifact@v5
+        with:
+          name: ${{ needs.build.outputs.artifact-name }}
+          path: dist
+
+      - name: Create GitHub Release
+        if: steps.release.outputs.exists == 'false'
+        shell: bash
+        run: |
+          gh release create "$RELEASE_TAG" \
+            "dist/${{ needs.build.outputs.artifact-name }}.jar#BlockLingo ${{ needs.build.outputs.version }}" \
+            --repo "$GH_REPO" \
+            --target "$GITHUB_SHA" \
+            --title "BlockLingo ${{ needs.build.outputs.version }}" \
+            --generate-notes

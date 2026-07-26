@@ -1,0 +1,20 @@
+{
+  "name": "blocklingo-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.6.2",
+  "engines": {
+    "node": ">=24.18.0 <25",
+    "npm": ">=11.6.2 <12"
+  },
+  "scripts": {
+    "typecheck:web": "tsc --project tsconfig.json --noEmit",
+    "build:web": "esbuild src/client/web/main.ts --bundle --format=iife --platform=browser --target=es2021 --outfile=build/generated/clientWeb/blocklingo-web/assets/app.js",
+    "test:web": "esbuild src/test/web/domain.test.ts --bundle --format=esm --platform=node --target=node24 --outfile=build/web-tests/domain.test.mjs && node --test build/web-tests/domain.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1",
+    "typescript": "7.0.2"
+  }
+}

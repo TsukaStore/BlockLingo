@@ -1,0 +1,7 @@
+* text=auto
+*.gradle text eol=lf
+*.java text eol=lf
+*.ts text eol=lf
+*.json text eol=lf
+gradlew text eol=lf
+*.bat text eol=crlf

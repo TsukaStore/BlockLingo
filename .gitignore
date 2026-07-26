@@ -1,0 +1,13 @@
+.gradle/
+build/
+node_modules/
+run/
+out/
+output/
+
+.idea/
+*.iml
+.vscode/
+
+.DS_Store
+*.log
