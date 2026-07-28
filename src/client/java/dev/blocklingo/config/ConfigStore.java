@@ -2,6 +2,9 @@ package dev.blocklingo.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
@@ -67,10 +70,36 @@ public final class ConfigStore {
 
         restrictPermissions(path);
         try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
-            BlockLingoConfig loaded = GSON.fromJson(reader, BlockLingoConfig.class);
+            JsonElement parsed = JsonParser.parseReader(reader);
+            if (!parsed.isJsonObject()) {
+                throw new IllegalArgumentException("Configuration root must be an object");
+            }
+            JsonObject object = parsed.getAsJsonObject();
+            BlockLingoConfig loaded = GSON.fromJson(object, BlockLingoConfig.class);
             if (loaded == null) {
                 loaded = new BlockLingoConfig();
             }
+            String persistedMode = null;
+            if (object.has("translationMode")) {
+                JsonElement modeElement = object.get("translationMode");
+                persistedMode = modeElement.isJsonPrimitive()
+                    && modeElement.getAsJsonPrimitive().isString()
+                        ? modeElement.getAsString()
+                        : "";
+            }
+            boolean legacyModePresent = object.has("translationEnabled");
+            Boolean legacyEnabled = legacyModePresent
+                && object.get("translationEnabled").isJsonPrimitive()
+                && object.getAsJsonPrimitive("translationEnabled").isBoolean()
+                    ? object.get("translationEnabled").getAsBoolean()
+                    : null;
+            if (!object.has("translationMode") && legacyModePresent && legacyEnabled == null) {
+                persistedMode = "";
+            }
+            loaded.translationMode = TranslationMode.fromPersisted(
+                persistedMode,
+                legacyEnabled
+            );
             loaded.normalize();
             return loaded;
         } catch (Exception ignored) {

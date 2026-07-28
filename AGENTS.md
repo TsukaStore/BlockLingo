@@ -7,7 +7,7 @@
 - BlockLingo 是 Minecraft: Java Edition 26.2 的纯客户端 Fabric Mod；不要加入服务端安装要求或服务端专用逻辑。
 - 构建目标为 Java 25，使用仓库内的 Gradle Wrapper 9.5.1、Fabric Loom 1.17.16、Fabric Loader 0.19.3 和 Fabric API 0.155.2+26.2。
 - Mod 在游戏进程内启动局域网 HTTP/WebUI，将 Minecraft 聊天接入兼容 OpenAI Chat Completions 的流式翻译服务。
-- WebUI 是直接打包进 JAR 的原生 HTML/CSS/JavaScript；源码使用无框架 TypeScript 组件，Gradle 通过锁定版本的 Node、npm、TypeScript 和 esbuild 生成单个 IIFE 脚本。不要加入独立前端服务器或额外运行时依赖。
+- WebUI 是直接打包进 JAR 的 HTML/CSS/JavaScript；源码使用 React 与严格 TypeScript，Gradle 通过锁定版本的 Node、pnpm、TypeScript 和 Vite 生成固定路径的生产资源，并用 Vitest 运行 Web 单元测试。Vite 服务仅用于开发预览；不要为 Mod 加入额外前端运行时服务。
 
 ## 目录职责
 
@@ -17,10 +17,11 @@
 - `src/client/java/dev/blocklingo/config/`：本地配置、规范化、敏感字段和原子持久化。
 - `src/client/java/dev/blocklingo/llm/`：Chat Completions HTTP 客户端及流式响应处理。
 - `src/client/java/dev/blocklingo/web/`：内嵌 HTTP API、静态资源路由、Token 鉴权和 SSE 广播。
-- `src/client/web/`：WebUI TypeScript 源码、共享类型、API/SSE 适配与组件；入口为 `main.ts`。
-- `src/client/resources/blocklingo-web/`：WebUI HTML/CSS 静态源码；直接编辑这里的 `index.html` 和 `assets/style.css`。`assets/app.js` 由 `buildWeb` 生成，不要在源码目录保留或手改。
+- `src/client/web/`：WebUI React/TypeScript 源码、共享类型、API/SSE 适配与组件；入口为 `main.tsx`。
+- `src/client/resources/blocklingo-web/`：Vite 的 HTML/CSS 静态源码；直接编辑这里的 `index.html` 和 `assets/style.css`。完整生产资源树由 `buildWeb` 写入 `build/generated/clientWeb/blocklingo-web/`，不要在源码目录保留或手改生成资源。
 - `src/main/resources/fabric.mod.json`：Mod 元数据源；版本由 Gradle 从 `gradle.properties` 展开，不要硬编码展开后的版本。
 - `src/test/java/`：JUnit Jupiter 测试，包路径应与生产代码对应。
+- `src/test/web/`：Vitest WebUI 单元与组件渲染测试。
 
 不要手改 `.gradle/`、`build/`、`run/`、`out/` 或其中复制、生成的资源和报告。不要把现有 `build/test-results` 当作当前源码的验证结果；每次相关改动后重新运行测试。Wrapper 升级应通过 Gradle Wrapper 任务完成，不要直接替换或编辑二进制 JAR。
 
@@ -59,11 +60,12 @@
 
 - API 只接受 loopback、site-local、link-local 或 IPv6 unique-local 客户端，并且所有 API 都需要访问口令。
 - `PUT /api/settings`、`POST /api/test` 和 `POST /api/models` 只能从运行 Mod 的本机 loopback 访问。
+- `PUT /api/preferences` 允许已认证的局域网客户端修改翻译模式与语言路线，但不得扩展到端点、模型、密钥、监听地址、端口或访问口令。
 - 浏览器的 `POST`/`PUT` 必须保持 `application/json` 与同源检查。
 - 访问口令比较保持常量时间；Cookie 保持 `HttpOnly`、`SameSite=Strict` 和当前作用域。
 - 访问口令只能轮换，不能关闭。轮换后应断开现有 SSE 连接。
 - 原始 `apiKey` 和 `accessToken` 绝不能进入公开设置、Bootstrap、SSE、普通 HTTP JSON、日志、测试 fixture 或文档。公开接口只返回 `apiKeyConfigured` / `accessTokenConfigured`；带口令的分享地址只能返回给 loopback 客户端。
-- 保留 CSP、`nosniff`、禁止 framing、`no-referrer` 和 `no-store` 等响应头。页面内容继续使用安全 DOM API，不要用 `innerHTML` 拼接聊天或上游数据。
+- 保留 CSP、`nosniff`、禁止 framing、`no-referrer` 和 `no-store` 等响应头。不要用 `dangerouslySetInnerHTML` 或 `innerHTML` 拼接聊天或上游数据。
 - 服务是可信局域网内的明文 HTTP，不要扩大为公网入口，也不要加入绕过 LAN 判断的兼容路径。
 
 后端 API 或 SSE 事件名、字段、状态发生变化时，必须同步更新 `src/client/web/` 中的契约、规范化与事件路由。`SseHub` 会同时发送 named event 和 generic envelope，前端依赖去重逻辑；不要只修改其中一种格式。新增静态资源时，还要同步更新 `BlockLingoHttpServer.staticAsset()` 的白名单、Content-Type 和必要的 CSP。
@@ -81,7 +83,7 @@
 - Java 使用 UTF-8、4 空格、K&R 大括号和显式 import；沿用现有 `final` 类与短 Javadoc 风格。
 - JSON 使用 Gson 的结构化 API，不手工拼接 JSON 文本。
 - Gradle Groovy 文件沿用 tab 缩进，依赖和版本集中维护在 `gradle.properties` 或现有 dependency block。
-- TypeScript 保持严格模式、2 空格、分号和显式的 wire 类型窄化；组件通过构造参数与回调装配，不引入全局事件总线。DOM 文本使用 `textContent`、`createElement`、模板克隆或 `replaceChildren`。
+- TypeScript 保持严格模式、2 空格、分号和显式的 wire 类型窄化；React 组件使用 PascalCase，Hook、函数、变量和非组件模块使用 camelCase。组件通过 props、回调和局部 Hook 装配，不引入全局事件总线。
 - CSS 优先复用 `:root` token 和现有组件命名，保留语义 HTML、ARIA、键盘操作、移动端断点、粗指针适配及 `prefers-reduced-motion`。
 - 仓库没有统一 formatter/linter；不要因局部任务产生全文件无关格式化。
 
@@ -91,12 +93,13 @@
 
 - 纯逻辑或单元测试改动：`./gradlew test`
 - 仅检查 WebUI 类型：`./gradlew typecheckWeb`
+- 仅运行 WebUI 测试：`./gradlew testWeb`
 - 仅生成 WebUI 浏览器产物：`./gradlew buildWeb`
 - Java、资源、元数据或交付前完整验证：`./gradlew build`
 - 需要定向运行时：`./gradlew test --tests dev.blocklingo.llm.ModelCatalogTest`
 - 涉及 Fabric 事件、线程切换、内嵌服务器、SSE、浏览器交互或鉴权：在具备图形环境时用 `./gradlew runClient` 做游戏内手工验证。
 
-Web/安全改动至少核对 localhost 管理流程、带口令的局域网只读/发言流程、SSE 重连、设置轮换口令后的断流，以及桌面和移动宽度。`build` 成功只证明资源已打包，不能替代这些运行时检查。
+Web/安全改动至少核对 localhost 管理流程、带口令的局域网发言与受限偏好设置流程、SSE 重连、设置轮换口令后的断流，以及桌面和移动宽度。`build` 成功只证明资源已打包，不能替代这些运行时检查。
 
 ## Agent 操作要求
 

@@ -1,7 +1,7 @@
 import {
-  DEFAULT_SETTINGS,
-  LANGUAGE_LABELS,
-  MESSAGE_STATUS_RANK,
+  defaultSettings,
+  languageLabels,
+  messageStatusRank,
 } from "./constants";
 import type {
   ChatMessage,
@@ -11,9 +11,11 @@ import type {
   MessageStatus,
   NormalizedMessage,
   Settings,
+  TranslationMode,
   TranslationDelta,
   UnknownRecord,
 } from "./types";
+import { translationModeValues } from "./translationModes";
 
 const EMPTY_RECORD: Readonly<UnknownRecord> = Object.freeze({});
 
@@ -46,7 +48,7 @@ export function pick(
 
 export function normalizeSettings(
   raw: unknown = {},
-  defaults: Readonly<Settings> = DEFAULT_SETTINGS,
+  defaults: Readonly<Settings> = defaultSettings,
 ): Settings {
   const root = recordOrEmpty(raw);
   const source = recordValue(root.settings)
@@ -92,11 +94,18 @@ export function normalizeSettings(
       languages.outgoing,
       defaults.targetLanguage,
     )),
-    translationEnabled: booleanValue(
-      source.translationEnabled,
-      source.enabled,
-      languages.enabled,
-      defaults.translationEnabled,
+    translationMode: normalizeTranslationMode(
+      firstDefined(
+        source.translationMode,
+        source.translation_mode,
+        languages.mode,
+      ),
+      firstDefined(
+        source.translationEnabled,
+        source.enabled,
+        languages.enabled,
+      ),
+      defaults.translationMode,
     ),
     bindAddress: stringValue(firstDefined(
       source.bindAddress,
@@ -116,6 +125,23 @@ export function normalizeSettings(
   };
 }
 
+export function normalizeTranslationMode(
+  raw: unknown,
+  legacyEnabled: unknown,
+  fallback: TranslationMode = "bidirectional",
+): TranslationMode {
+  if (raw !== undefined && raw !== null) {
+    const value = String(raw).trim();
+    return translationModeValues.includes(value as TranslationMode)
+      ? value as TranslationMode
+      : "off";
+  }
+  if (legacyEnabled !== undefined && legacyEnabled !== null) {
+    return booleanValue(legacyEnabled, true) ? "bidirectional" : "off";
+  }
+  return fallback;
+}
+
 export function normalizeAvailableLanguages(raw: unknown): LanguageOption[] {
   if (!Array.isArray(raw)) {
     return [];
@@ -125,7 +151,7 @@ export function normalizeAvailableLanguages(raw: unknown): LanguageOption[] {
       if (typeof item === "string") {
         return {
           code: item,
-          label: LANGUAGE_LABELS[item] ?? item,
+          label: languageLabels[item] ?? item,
         };
       }
       const source = recordOrEmpty(item);
@@ -299,7 +325,7 @@ export function normalizeMessage(
     const error = firstDefined(raw.error, raw.errorMessage, raw.translationError);
     const errorObject = recordValue(error);
     message.error = errorObject
-      ? stringValue(firstDefined(errorObject.message, errorObject.detail, "翻译失败"))
+      ? stringValue(firstDefined(errorObject.message, errorObject.detail, ""))
       : stringValue(error ?? "");
   }
   if (hasAny(raw, ["local", "optimistic"])) {
@@ -346,12 +372,12 @@ export function languageLabel(
   if (!code) {
     return "自动识别";
   }
-  if (LANGUAGE_LABELS[code]) {
-    return LANGUAGE_LABELS[code];
+  if (languageLabels[code]) {
+    return languageLabels[code];
   }
   const baseCode = String(code).split(/[-_]/)[0];
-  if (baseCode && LANGUAGE_LABELS[baseCode]) {
-    return LANGUAGE_LABELS[baseCode];
+  if (baseCode && languageLabels[baseCode]) {
+    return languageLabels[baseCode];
   }
   return availableLanguages.find((language) => language.code === code)?.label
     ?? String(code);
@@ -397,10 +423,10 @@ export function mergeMessage(
     ...incoming,
     id: incoming.id ?? existing.id,
   };
-  const existingRank = MESSAGE_STATUS_RANK[existing.status] ?? 0;
+  const existingRank = messageStatusRank[existing.status] ?? 0;
   const incomingRank = incoming.status === undefined
     ? existingRank
-    : MESSAGE_STATUS_RANK[incoming.status] ?? existingRank;
+    : messageStatusRank[incoming.status] ?? existingRank;
 
   if (
     !options.allowStatusRegression

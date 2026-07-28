@@ -1,26 +1,27 @@
 import type { Settings } from "./types";
 
-export const MAX_MESSAGES = 500;
-export const MAX_VISIBLE_MODELS = 100;
-export const OPTIMISTIC_MATCH_WINDOW_MS = 30_000;
-export const FEED_BOTTOM_THRESHOLD_PX = 120;
-export const MAX_COMPOSER_HEIGHT_PX = 144;
+export const maxMessages = 500;
+export const maxVisibleModels = 100;
+export const optimisticMatchWindowMs = 30_000;
+export const feedBottomThresholdPx = 120;
+export const maxComposerHeightPx = 144;
 
-export const API_PATHS = Object.freeze({
+export const apiPaths = Object.freeze({
   bootstrap: "/api/bootstrap",
   events: "/api/events",
   messages: "/api/messages",
   models: "/api/models",
+  preferences: "/api/preferences",
   settings: "/api/settings",
   test: "/api/test",
 });
 
-export const ACCESS_TOKEN_QUERY_KEYS = Object.freeze([
+export const accessTokenQueryKeys = Object.freeze([
   "token",
   "access_token",
 ] as const);
 
-export const LANGUAGE_LABELS: Readonly<Record<string, string>> = Object.freeze({
+export const languageLabels: Readonly<Record<string, string>> = Object.freeze({
   auto: "自动识别",
   "zh-CN": "简体中文",
   "zh-TW": "繁體中文",
@@ -39,19 +40,19 @@ export const LANGUAGE_LABELS: Readonly<Record<string, string>> = Object.freeze({
   vi: "Tiếng Việt",
 });
 
-export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
+export const defaultSettings: Readonly<Settings> = Object.freeze({
   endpoint: "",
   model: "",
   apiKeyConfigured: false,
   userLanguage: "zh-CN",
   targetLanguage: "en",
-  translationEnabled: true,
+  translationMode: "bidirectional",
   bindAddress: "0.0.0.0",
   port: 8765,
   accessTokenConfigured: false,
 });
 
-export const MESSAGE_STATUS_RANK: Readonly<Record<string, number>> = Object.freeze({
+export const messageStatusRank: Readonly<Record<string, number>> = Object.freeze({
   queued: 0,
   pending: 0,
   streaming: 1,

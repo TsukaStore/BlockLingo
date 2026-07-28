@@ -5,6 +5,7 @@ import com.mojang.authlib.GameProfile;
 import dev.blocklingo.config.BlockLingoConfig;
 import dev.blocklingo.config.ConfigStore;
 import dev.blocklingo.llm.ChatCompletionsClient;
+import dev.blocklingo.llm.GameLanguageGlossary;
 import dev.blocklingo.web.SseHub;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -30,6 +31,7 @@ public final class ChatService implements AutoCloseable {
     private final ChatRepository repository;
     private final ChatCompletionsClient completions;
     private final SseHub events;
+    private final GameLanguageGlossary glossary;
     private final ThreadPoolExecutor translations;
     private final ThreadLocal<Boolean> bypassOutgoingEvent = ThreadLocal.withInitial(() -> false);
     private final Map<String, ConcurrentLinkedQueue<Long>> expectedEchoes = new ConcurrentHashMap<>();
@@ -44,6 +46,7 @@ public final class ChatService implements AutoCloseable {
         this.repository = repository;
         this.completions = completions;
         this.events = events;
+        this.glossary = new GameLanguageGlossary();
         this.translations = new ThreadPoolExecutor(
             2,
             3,
@@ -82,11 +85,8 @@ public final class ChatService implements AutoCloseable {
         repository.add(record);
         events.broadcast("chat/message.created", record);
 
-        if (!translationReady(config)) {
-            record.translation = text;
-            record.status = "complete";
-            repository.checkpoint();
-            events.broadcast("translation.completed", record);
+        if (!incomingTranslationReady(config)) {
+            completePassthrough(record);
             return;
         }
         submit(record, config, "auto", config.userLanguage, false);
@@ -98,7 +98,9 @@ public final class ChatService implements AutoCloseable {
             return true;
         }
         BlockLingoConfig config = configStore.snapshot();
-        if (!translationReady(config)) {
+        if (!outgoingTranslationReady(config)) {
+            ChatRecord record = createOutgoingRecord(text, config, config.targetLanguage);
+            completePassthrough(record);
             rememberExpectedEcho(text);
             return true;
         }
@@ -115,14 +117,9 @@ public final class ChatService implements AutoCloseable {
         }
 
         BlockLingoConfig config = configStore.snapshot();
-        String target = requestedTargetLanguage == null || requestedTargetLanguage.isBlank()
-            ? config.targetLanguage
-            : requestedTargetLanguage.trim();
-        ChatRecord record = ChatRecord.pending("You", text.strip(), config.userLanguage, target, "outgoing");
-        repository.add(record);
-        events.broadcast("chat/message.created", record);
+        ChatRecord record = createOutgoingRecord(text, config, requestedTargetLanguage);
 
-        if (config.translationEnabled && !translationReady(config)) {
+        if (config.translationMode.translatesOutgoing() && !translationConfigured(config)) {
             fail(record, "Translation is not configured");
             return record;
         }
@@ -130,27 +127,51 @@ public final class ChatService implements AutoCloseable {
             fail(record, "Not connected to a Minecraft server or world");
             return record;
         }
-        if (!config.translationEnabled) {
+        if (!config.translationMode.translatesOutgoing()) {
             relayWithoutTranslation(record);
             return record;
         }
-        submit(record, config, config.userLanguage, target, true);
+        submit(record, config, config.userLanguage, record.targetLanguage, true);
         return record;
     }
 
-    /** Sends the original text unchanged while translation is disabled. */
+    private ChatRecord createOutgoingRecord(
+        String text,
+        BlockLingoConfig config,
+        String requestedTargetLanguage
+    ) {
+        String target = requestedTargetLanguage == null || requestedTargetLanguage.isBlank()
+            ? config.targetLanguage
+            : requestedTargetLanguage.trim();
+        ChatRecord record = ChatRecord.pending(
+            "You",
+            text.strip(),
+            config.userLanguage,
+            target,
+            "outgoing"
+        );
+        repository.add(record);
+        events.broadcast("chat/message.created", record);
+        return record;
+    }
+
+    /** Sends the original text unchanged when outgoing translation is inactive. */
     private void relayWithoutTranslation(ChatRecord record) {
         String text = record.text;
         if (text.codePointCount(0, text.length()) > MINECRAFT_CHAT_LIMIT) {
             fail(record, "Message exceeds Minecraft's 256-character chat limit");
             return;
         }
-        record.translation = text;
+        completePassthrough(record);
+        sendMinecraftChat(record, text, false);
+    }
+
+    private void completePassthrough(ChatRecord record) {
+        record.translation = record.text;
         record.status = "complete";
         record.error = null;
         repository.checkpoint();
         events.broadcast("translation.completed", record);
-        sendTranslatedChat(record, text);
     }
 
     public void showAccessHint() {
@@ -164,6 +185,11 @@ public final class ChatService implements AutoCloseable {
 
     public ChatRepository repository() {
         return repository;
+    }
+
+    /** Drops cached official language maps after resource packs reload. */
+    public void invalidateGlossary() {
+        glossary.invalidate();
     }
 
     private void submit(
@@ -193,13 +219,26 @@ public final class ChatService implements AutoCloseable {
         String targetLanguage,
         boolean sendToMinecraft
     ) {
+        // Finish each accepted job with its admission-time snapshot. A settings
+        // update applies to the next message and cannot strand an intercepted
+        // outgoing message between translation and passthrough behavior.
         record.status = "streaming";
         try {
+            String companionLanguage = "outgoing".equals(record.direction)
+                ? config.userLanguage
+                : config.targetLanguage;
+            String glossaryHint = glossary.promptHint(
+                record.text,
+                sourceLanguage,
+                targetLanguage,
+                companionLanguage
+            );
             String translated = completions.translate(
                 config,
                 record.text,
                 sourceLanguage,
                 targetLanguage,
+                glossaryHint,
                 delta -> {
                     record.translation = record.translation + delta;
                     JsonObject payload = new JsonObject();
@@ -222,7 +261,7 @@ public final class ChatService implements AutoCloseable {
             events.broadcast("translation.completed", record);
 
             if (sendToMinecraft) {
-                sendTranslatedChat(record, translated);
+                sendMinecraftChat(record, translated, true);
             } else if (!sameText(record.text, translated)) {
                 displayIncomingTranslation(record.sender, translated);
             }
@@ -236,21 +275,30 @@ public final class ChatService implements AutoCloseable {
         }
     }
 
-    private void sendTranslatedChat(ChatRecord record, String translated) {
-        rememberExpectedEcho(translated);
+    private void sendMinecraftChat(
+        ChatRecord record,
+        String text,
+        boolean translated
+    ) {
+        rememberExpectedEcho(text);
         Minecraft minecraft = Minecraft.getInstance();
         minecraft.execute(() -> {
             if (minecraft.getConnection() == null) {
-                forgetExpectedEcho(translated);
+                forgetExpectedEcho(text);
                 fail(record, "Not connected to a Minecraft server or world");
                 return;
             }
             try {
                 bypassOutgoingEvent.set(true);
-                minecraft.getConnection().sendChat(translated);
+                minecraft.getConnection().sendChat(text);
             } catch (RuntimeException failure) {
-                forgetExpectedEcho(translated);
-                fail(record, "Minecraft rejected the translated message");
+                forgetExpectedEcho(text);
+                fail(
+                    record,
+                    translated
+                        ? "Minecraft rejected the translated message"
+                        : "Minecraft rejected the original message"
+                );
             } finally {
                 bypassOutgoingEvent.remove();
             }
@@ -280,9 +328,16 @@ public final class ChatService implements AutoCloseable {
         }
     }
 
-    private static boolean translationReady(BlockLingoConfig config) {
-        return config.translationEnabled
-            && config.endpoint != null && !config.endpoint.isBlank()
+    private static boolean incomingTranslationReady(BlockLingoConfig config) {
+        return config.translationMode.translatesIncoming() && translationConfigured(config);
+    }
+
+    private static boolean outgoingTranslationReady(BlockLingoConfig config) {
+        return config.translationMode.translatesOutgoing() && translationConfigured(config);
+    }
+
+    private static boolean translationConfigured(BlockLingoConfig config) {
+        return config.endpoint != null && !config.endpoint.isBlank()
             && config.model != null && !config.model.isBlank();
     }
 

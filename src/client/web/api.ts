@@ -1,4 +1,5 @@
-import { ACCESS_TOKEN_QUERY_KEYS } from "./constants";
+import { accessTokenQueryKeys } from "./constants";
+import { translate as t } from "./localization";
 import type { UnknownRecord } from "./types";
 
 export interface LocationSource {
@@ -60,7 +61,7 @@ export class ApiClient {
   url(path: string): string {
     const url = new URL(path, this.location.origin);
     const pageParams = new URLSearchParams(this.location.search);
-    for (const key of ACCESS_TOKEN_QUERY_KEYS) {
+    for (const key of accessTokenQueryKeys) {
       const value = pageParams.get(key);
       if (value) {
         url.searchParams.set(key, value);
@@ -72,7 +73,7 @@ export class ApiClient {
   stripAccessTokenFromUrl(): void {
     const url = new URL(this.location.href);
     let changed = false;
-    for (const key of ACCESS_TOKEN_QUERY_KEYS) {
+    for (const key of accessTokenQueryKeys) {
       if (!url.searchParams.has(key)) {
         continue;
       }
@@ -105,7 +106,7 @@ export class ApiClient {
       });
     } catch (error) {
       throw new ApiError(
-        "无法连接到游戏内的 BlockLingo 服务。请确认游戏仍在运行。",
+        t("api.networkError"),
         {
           code: "NETWORK_ERROR",
           cause: error,
@@ -116,7 +117,9 @@ export class ApiClient {
     const body = await readResponseBody(response);
     if (!response.ok) {
       throw new ApiError(
-        errorDetail(body) || `请求失败（HTTP ${response.status}）。`,
+        errorDetail(body) || t("api.requestFailed", {
+          status: response.status,
+        }),
         {
           status: response.status,
           body,

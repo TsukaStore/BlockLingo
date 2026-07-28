@@ -12,6 +12,8 @@ import dev.blocklingo.chat.ChatRecord;
 import dev.blocklingo.chat.ChatService;
 import dev.blocklingo.config.BlockLingoConfig;
 import dev.blocklingo.config.ConfigStore;
+import dev.blocklingo.config.TranslationMode;
+import dev.blocklingo.config.TranslationPreferencesUpdate;
 import dev.blocklingo.llm.ChatCompletionsClient;
 import dev.blocklingo.llm.ModelCatalog;
 import net.minecraft.client.Minecraft;
@@ -91,6 +93,7 @@ public final class BlockLingoHttpServer implements AutoCloseable {
         created.createContext("/api/bootstrap", exchange -> api(exchange, false, this::bootstrap));
         created.createContext("/api/events", exchange -> api(exchange, false, this::events));
         created.createContext("/api/messages", exchange -> api(exchange, false, this::messages));
+        created.createContext("/api/preferences", exchange -> api(exchange, false, this::preferences));
         created.createContext("/api/settings", exchange -> api(exchange, false, this::settings));
         created.createContext("/api/test", exchange -> api(exchange, true, this::test));
         created.createContext("/api/models", exchange -> api(exchange, true, this::models));
@@ -161,6 +164,32 @@ public final class BlockLingoHttpServer implements AutoCloseable {
         if (restartRequired) {
             restarts.schedule(this::restartSafely, 500, TimeUnit.MILLISECONDS);
         }
+    }
+
+    private void preferences(HttpExchange exchange) throws Exception {
+        requireMethod(exchange, "PUT");
+        TranslationPreferencesUpdate update;
+        try {
+            update = TranslationPreferencesUpdate.fromJson(readJson(exchange));
+        } catch (IllegalArgumentException invalid) {
+            throw new BadRequest(invalid.getMessage());
+        }
+
+        BlockLingoConfig updated = configStore.update(config -> {
+            if (update.translationMode() != null) {
+                config.translationMode = update.translationMode();
+            }
+            if (update.userLanguage() != null) {
+                config.userLanguage = update.userLanguage();
+            }
+            if (update.targetLanguage() != null) {
+                config.targetLanguage = update.targetLanguage();
+            }
+            return config;
+        });
+        JsonObject response = publicSettings(updated);
+        events.broadcast("settings.updated", response);
+        sendJson(exchange, 200, response);
     }
 
     private void test(HttpExchange exchange) throws Exception {
@@ -278,8 +307,23 @@ public final class BlockLingoHttpServer implements AutoCloseable {
             }
             config.port = port;
         }
-        if (request.has("translationEnabled")) {
-            config.translationEnabled = bool(request, "translationEnabled");
+        if (request.has("translationMode") && request.has("translationEnabled")) {
+            throw new BadRequest(
+                "Use translationMode instead of sending both translation fields"
+            );
+        }
+        if (request.has("translationMode")) {
+            try {
+                config.translationMode = TranslationMode.fromWire(
+                    requiredString(request, "translationMode", 32)
+                );
+            } catch (IllegalArgumentException invalid) {
+                throw new BadRequest(invalid.getMessage());
+            }
+        } else if (request.has("translationEnabled")) {
+            config.translationMode = bool(request, "translationEnabled")
+                ? TranslationMode.BIDIRECTIONAL
+                : TranslationMode.OFF;
         }
         if (boolOrFalse(request, "clearAccessToken")) {
             // Authentication is never disabled. "Clear" rotates to a fresh,
@@ -496,7 +540,7 @@ public final class BlockLingoHttpServer implements AutoCloseable {
         json.addProperty("bindAddress", config.bindAddress);
         json.addProperty("port", config.port);
         json.addProperty("accessTokenConfigured", !config.accessToken.isBlank());
-        json.addProperty("translationEnabled", config.translationEnabled);
+        json.addProperty("translationMode", config.translationMode.wireValue());
         return json;
     }
 

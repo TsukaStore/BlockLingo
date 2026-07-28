@@ -21,7 +21,7 @@ public final class BlockLingoConfig {
     public String userLanguage = "zh-CN";
     public String targetLanguage = "en";
     public String accessToken = newAccessToken();
-    public boolean translationEnabled = true;
+    public TranslationMode translationMode = TranslationMode.BIDIRECTIONAL;
     public int maxHistory = 300;
 
     public BlockLingoConfig() {
@@ -36,7 +36,7 @@ public final class BlockLingoConfig {
         this.userLanguage = other.userLanguage;
         this.targetLanguage = other.targetLanguage;
         this.accessToken = other.accessToken;
-        this.translationEnabled = other.translationEnabled;
+        this.translationMode = other.translationMode;
         this.maxHistory = other.maxHistory;
     }
 
@@ -54,6 +54,9 @@ public final class BlockLingoConfig {
         userLanguage = textOrDefault(userLanguage, "zh-CN");
         targetLanguage = textOrDefault(targetLanguage, "en");
         accessToken = accessToken == null ? "" : accessToken.trim();
+        translationMode = translationMode == null
+            ? TranslationMode.BIDIRECTIONAL
+            : translationMode;
         if (!accessToken.matches("[A-Za-z0-9._~-]{16,512}")) {
             accessToken = newAccessToken();
         }

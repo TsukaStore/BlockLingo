@@ -14,6 +14,10 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,6 +54,14 @@ public final class BlockLingoMod implements ClientModInitializer {
         ClientSendMessageEvents.ALLOW_CHAT.register(chatService::shouldAllowMinecraftChat);
         ClientPlayConnectionEvents.JOIN.register((handler, packetSender, client) -> chatService.showAccessHint());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> close());
+        ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
+            Identifier.fromNamespaceAndPath(MOD_ID, "game_language_glossary"),
+            (ResourceManagerReloadListener) resourceManager -> {
+                if (chatService != null) {
+                    chatService.invalidateGlossary();
+                }
+            }
+        );
 
         try {
             httpServer.start();

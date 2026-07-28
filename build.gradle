@@ -1,4 +1,5 @@
-import com.github.gradle.node.npm.task.NpmTask
+import com.github.gradle.node.pnpm.task.PnpmInstallTask
+import com.github.gradle.node.pnpm.task.PnpmTask
 
 plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
@@ -15,8 +16,7 @@ base {
 
 node {
 	version = '24.18.0'
-	npmVersion = '11.6.2'
-	npmInstallCommand = 'ci'
+	pnpmVersion = '11.15.1'
 	download = true
 }
 
@@ -36,8 +36,8 @@ loom {
 	}
 }
 
-// app.js is generated from the TypeScript entry point during client resource processing.
-sourceSets.client.resources.exclude("blocklingo-web/assets/app.js")
+// Vite generates the complete blocklingo-web resource tree during client resource processing.
+sourceSets.client.resources.exclude("blocklingo-web/**")
 
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
@@ -55,34 +55,40 @@ tasks.named("test") {
 def generatedClientWebDir = layout.buildDirectory.dir("generated/clientWeb")
 def webSourceFiles = fileTree("src/client/web") {
 	include "**/*.ts"
+	include "**/*.tsx"
 }
 
-tasks.register("typecheckWeb", NpmTask) {
-	dependsOn tasks.named("npmInstall")
-	inputs.files("package.json", "package-lock.json", "tsconfig.json")
+tasks.named("pnpmInstall", PnpmInstallTask) {
+	pnpmCommand.set(["install", "--frozen-lockfile"])
+}
+
+tasks.register("typecheckWeb", PnpmTask) {
+	dependsOn tasks.named("pnpmInstall")
+	inputs.files("package.json", "pnpm-lock.yaml", "tsconfig.json")
 	inputs.files(webSourceFiles)
-	args = ["run", "typecheck:web"]
+	pnpmCommand.set(["run", "typecheck:web"])
 }
 
-tasks.register("buildWeb", NpmTask) {
+tasks.register("buildWeb", PnpmTask) {
 	dependsOn tasks.named("typecheckWeb")
-	inputs.files("package.json", "package-lock.json", "tsconfig.json")
+	inputs.files("package.json", "pnpm-lock.yaml", "tsconfig.json", "vite.config.ts")
 	inputs.files(webSourceFiles)
-	outputs.file(generatedClientWebDir.map {
-		it.file("blocklingo-web/assets/app.js")
+	inputs.files(fileTree("src/client/resources/blocklingo-web"))
+	outputs.dir(generatedClientWebDir.map {
+		it.dir("blocklingo-web")
 	})
-	args = ["run", "build:web"]
+	pnpmCommand.set(["run", "build:web"])
 }
 
-tasks.register("testWeb", NpmTask) {
+tasks.register("testWeb", PnpmTask) {
 	dependsOn tasks.named("typecheckWeb")
-	inputs.files("package.json", "package-lock.json", "tsconfig.json")
+	inputs.files("package.json", "pnpm-lock.yaml", "tsconfig.json", "vite.config.ts", "vitest.config.ts")
 	inputs.files(webSourceFiles)
+	inputs.files(fileTree("src/client/resources/blocklingo-web"))
 	inputs.files(fileTree("src/test/web") {
 		include "**/*.ts"
 	})
-	outputs.file(layout.buildDirectory.file("web-tests/domain.test.mjs"))
-	args = ["run", "test:web"]
+	pnpmCommand.set(["run", "test:web"])
 }
 
 tasks.named("check") {
