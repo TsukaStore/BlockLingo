@@ -2,6 +2,9 @@ import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
 import { LocaleProvider } from "./LocaleProvider";
+import { initTheme } from "./theme";
+
+initTheme();
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {

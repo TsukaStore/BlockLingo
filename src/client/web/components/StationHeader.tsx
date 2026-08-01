@@ -4,6 +4,7 @@ import type {
   ConnectionPresentation,
   StationPresentation,
 } from "../types";
+import { ThemeToggle } from "./ThemeToggle";
 
 export interface StationHeaderProps {
   locale: UiLocale;
@@ -42,12 +43,9 @@ export function StationHeader({
   return (
     <header className="station-header">
       <a className="brand" href="/" aria-label={t("brand.home")}>
-        <span className="brand__mark" aria-hidden="true">
-          <span>BL</span>
-          <span>26·2</span>
-        </span>
+        <span className="brand__mark" aria-hidden="true">B</span>
         <span className="brand__copy">
-          <span>BLOCKLINGO / FIELD LINK</span>
+          <span>BLOCKLINGO</span>
           <strong>{t("brand.subtitle")}</strong>
         </span>
       </a>
@@ -79,6 +77,8 @@ export function StationHeader({
         >
           <span id="locale-toggle-label">{localeLabel}</span>
         </button>
+
+        <ThemeToggle />
 
         <button
           className="pair-button"

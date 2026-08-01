@@ -586,10 +586,15 @@ public final class BlockLingoHttpServer implements AutoCloseable {
         headers.set("X-Content-Type-Options", "nosniff");
         headers.set("X-Frame-Options", "DENY");
         headers.set("Referrer-Policy", "no-referrer");
+        // The sha256 below whitelists the theme-boot inline script in index.html so the
+        // color-scheme applies before the bundle loads. Content comes from
+        // src/client/resources/blocklingo-web/index.html and must match byte-for-byte.
         headers.set(
             "Content-Security-Policy",
             "default-src 'self'; connect-src 'self'; img-src 'self' data:; "
-                + "style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+                + "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-hashes' "
+                + "'sha256-1DfqNASjwa9VIIlHggxpaSz4MxdNqXT7xh4c3QV6Trg='; "
+                + "base-uri 'none'; frame-ancestors 'none'"
         );
     }
 

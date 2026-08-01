@@ -1,18 +1,16 @@
 import { translate as t } from "../localization";
-import type { Settings, StationPresentation } from "../types";
+import type { Settings } from "../types";
 import {
   translatesIncoming,
   translatesOutgoing,
 } from "../translationModes";
 
 export interface StationRailProps {
-  station: StationPresentation;
   settings: Settings;
   languageLabel: (code: string) => string;
 }
 
 export function StationRail({
-  station,
   settings,
   languageLabel,
 }: StationRailProps) {
@@ -36,14 +34,6 @@ export function StationRail({
 
   return (
     <aside className="station-rail" aria-label={t("rail.aria")}>
-      <div className="rail-section">
-        <span className="rail-kicker">{t("label.station")}</span>
-        <strong id="station-name">{station.name}</strong>
-        <span className="rail-value" id="station-address">
-          {station.address || t("rail.addressLoading")}
-        </span>
-      </div>
-
       <div className="rail-section rail-section--route">
         <span className="rail-kicker">{t("label.readIn")}</span>
         <strong id="rail-user-language">{userLanguage}</strong>
@@ -55,10 +45,6 @@ export function StationRail({
       <div className="rail-section rail-section--note">
         <span className="rail-kicker">{t("label.fieldNote")}</span>
         <p>{t(noteKey)}</p>
-      </div>
-
-      <div className="rail-index" aria-hidden="true">
-        <span>RX</span><b /><span>TX</span><b /><span>LLM</span>
       </div>
 
       <span className="sr-only">
