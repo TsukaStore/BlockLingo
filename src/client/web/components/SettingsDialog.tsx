@@ -728,6 +728,51 @@ export function SettingsDialog({
     ? t("settings.accessTokenConfigured")
     : t("settings.accessTokenGenerated");
 
+  const modelComplete = !canManageSettings
+    || (Boolean(form.model.trim())
+      && Boolean(form.endpoint.trim()));
+  const navItems: ReadonlyArray<{
+    targetId: string;
+    label: string;
+    complete: boolean;
+  }> = [
+    {
+      targetId: "settings-section-model",
+      label: t("settings.sectionMode"),
+      complete: true,
+    },
+    {
+      targetId: "settings-section-model",
+      label: canManageSettings
+        ? t("settings.sectionModel")
+        : t("settings.modeOff"),
+      complete: modelComplete,
+    },
+    {
+      targetId: "settings-section-language",
+      label: t("settings.sectionLanguage"),
+      complete: Boolean(form.userLanguage.trim()),
+    },
+    ...(canManageSettings
+      ? [{
+          targetId: "settings-section-lan",
+          label: t("settings.sectionLan"),
+          complete: settings.accessTokenConfigured,
+        }]
+      : []),
+  ];
+
+  const scrollToSection = (targetId: string) => {
+    const prefersReducedMotion = typeof matchMedia === "function"
+      && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    dialogRef.current
+      ?.querySelector(`#${targetId}`)
+      ?.scrollIntoView({
+        behavior: prefersReducedMotion ? "auto" : "smooth",
+        block: "start",
+      });
+  };
+
   return (
     <dialog
       ref={dialogRef}
@@ -742,6 +787,30 @@ export function SettingsDialog({
           <div>
             <span className="drawer-header__index">{t("label.control")}</span>
             <h2 id="settings-title">{t("settings.title")}</h2>
+            <ol
+              className="drawer-section-nav"
+              aria-label={t("settings.navSection")}
+            >
+              {navItems.map((item) => (
+                <li
+                  key={item.label}
+                  data-complete={item.complete || undefined}
+                >
+                  <i aria-hidden="true" />
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection(item.targetId)}
+                  >
+                    {item.label}
+                  </button>
+                  <span className="sr-only">
+                    {item.complete
+                      ? t("settings.navStatusReady")
+                      : t("settings.navStatusPending")}
+                  </span>
+                </li>
+              ))}
+            </ol>
           </div>
           <button
             className="icon-button"

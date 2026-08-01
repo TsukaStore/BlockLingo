@@ -21,7 +21,11 @@ export function LanAccessSection({
   onAccessTokenChange,
 }: LanAccessSectionProps) {
   return (
-    <section className="settings-section" aria-labelledby="lan-heading">
+    <section
+      className="settings-section"
+      id="settings-section-lan"
+      aria-labelledby="lan-heading"
+    >
       <div className="section-heading">
         <span>03</span>
         <div>

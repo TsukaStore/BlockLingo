@@ -1,4 +1,5 @@
 import {
+  memo,
   useLayoutEffect,
   useRef,
 } from "react";
@@ -106,11 +107,9 @@ export function MessageFeed({
     >
       {messages.length === 0 ? (
         <div className="empty-state" id="empty-state">
-          <div className="signal-plot" aria-hidden="true">
+          <div className="empty-state__mark" aria-hidden="true">
             <span /><span /><span /><span /><span /><span /><span />
-            <i />
           </div>
-          <span className="empty-state__index">{t("label.channelWaiting")}</span>
           <h2>{t("empty.title")}</h2>
           <p>{t("empty.copy")}</p>
           <button
@@ -134,12 +133,11 @@ export function MessageFeed({
           aria-live="polite"
           aria-relevant="additions"
         >
-          {messages.map((message, index) => (
+          {messages.map((message) => (
             <MessageItem
               key={message.id}
               locale={locale}
               message={message}
-              sequence={index + 1}
               availableLanguages={availableLanguages}
               translationMode={translationMode}
               onRetry={onRetry}
@@ -154,16 +152,14 @@ export function MessageFeed({
 interface MessageItemProps {
   locale: UiLocale;
   message: Readonly<ChatMessage>;
-  sequence: number;
   availableLanguages: readonly LanguageOption[];
   translationMode: TranslationMode;
   onRetry: (message: Readonly<ChatMessage>) => void;
 }
 
-function MessageItem({
+const MessageItem = memo(function MessageItem({
   locale,
   message,
-  sequence,
   availableLanguages,
   translationMode,
   onRetry,
@@ -177,7 +173,9 @@ function MessageItem({
   const className = [
     "message-item",
     `is-${direction}`,
-    ["pending", "queued"].includes(message.status) ? "is-pending" : "",
+    message.status === "pending" || message.status === "queued"
+      ? "is-pending"
+      : "",
     message.status === "streaming" ? "is-streaming" : "",
     message.status === "complete" ? "is-complete" : "",
     passthrough ? "is-passthrough" : "",
@@ -200,9 +198,6 @@ function MessageItem({
     <li className={className} data-message-id={message.id}>
       <article className="message">
         <header className="message__meta">
-          <span className="message__sequence">
-            CH·{String(sequence).padStart(2, "0")}
-          </span>
           <strong className="message__sender">
             {localizedSender(message.sender)}
           </strong>
@@ -214,39 +209,34 @@ function MessageItem({
             {formatTime(message.timestamp, locale)}
           </time>
         </header>
-        <div className="message__pair">
-          <section className="message__text message__text--original">
-            <div className="message__text-label">
-              <span>{originalLabel}</span>
+        <div className="message__bubble">
+          <section
+            className="message__text message__text--original"
+            aria-label={originalLabel}
+          >
+            <p className="message__original">{message.text}</p>
+          </section>
+          <section
+            className="message__text message__text--translation"
+            aria-label={t("message.translation")}
+            hidden={hideTranslation}
+          >
+            <p className="message__translation">{message.translation}</p>
+            <p className="message__route">
               <span className="message__source-language">
                 {localizedLanguageLabel(
                   message.sourceLanguage,
                   availableLanguages,
                 )}
               </span>
-            </div>
-            <p className="message__original">{message.text}</p>
-          </section>
-          <div className="message__bridge" aria-hidden="true" hidden={hideTranslation}>
-            <span />
-            <svg viewBox="0 0 26 10">
-              <path d="M1 5h22M19 1l4 4-4 4" />
-            </svg>
-          </div>
-          <section
-            className="message__text message__text--translation"
-            hidden={hideTranslation}
-          >
-            <div className="message__text-label">
-              <span>{t("message.translation")}</span>
+              <span className="message__route-arrow" aria-hidden="true">→</span>
               <span className="message__target-language">
                 {localizedLanguageLabel(
                   message.targetLanguage,
                   availableLanguages,
                 )}
               </span>
-            </div>
-            <p className="message__translation">{message.translation}</p>
+            </p>
             <div className="translation-state" hidden={!status}>
               <span className="translation-state__pulse" aria-hidden="true" />
               <span className="translation-state__label">{status}</span>
@@ -266,7 +256,7 @@ function MessageItem({
       </article>
     </li>
   );
-}
+});
 
 function statusLabel(
   message: Readonly<ChatMessage>,
@@ -295,6 +285,21 @@ function statusLabel(
   return "";
 }
 
+const timeFormatters = new Map<UiLocale, Intl.DateTimeFormat>();
+
+function timeFormatter(locale: UiLocale): Intl.DateTimeFormat {
+  let formatter = timeFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    timeFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
 function formatTime(
   value: ChatMessage["timestamp"],
   locale: UiLocale,
@@ -303,11 +308,7 @@ function formatTime(
   if (Number.isNaN(date.getTime())) {
     return "--:--:--";
   }
-  return new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).format(date);
+  return timeFormatter(locale).format(date);
 }
 
 function localizedLanguageLabel(

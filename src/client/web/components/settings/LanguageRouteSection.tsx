@@ -23,7 +23,11 @@ export function LanguageRouteSection({
   const outgoingTargetActive = form.translationMode === "bidirectional";
 
   return (
-    <section className="settings-section" aria-labelledby="language-heading">
+    <section
+      className="settings-section"
+      id="settings-section-language"
+      aria-labelledby="language-heading"
+    >
       <div className="section-heading">
         <span>02</span>
         <div>

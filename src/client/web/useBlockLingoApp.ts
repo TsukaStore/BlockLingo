@@ -757,6 +757,14 @@ export function useBlockLingoApp(
     }
   }, []);
 
+  const openSettings = useCallback(() => {
+    setSettingsOpen(true);
+  }, []);
+
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(false);
+  }, []);
+
   return {
     api,
     settings,
@@ -773,8 +781,8 @@ export function useBlockLingoApp(
     forceScrollVersion,
     setupIssue: getTranslationSetupIssue(settings),
     outgoingSetupIssue: getOutgoingTranslationSetupIssue(settings),
-    openSettings: () => setSettingsOpen(true),
-    closeSettings: () => setSettingsOpen(false),
+    openSettings,
+    closeSettings,
     retryConnection,
     sendMessage,
     copyPairingAddress,

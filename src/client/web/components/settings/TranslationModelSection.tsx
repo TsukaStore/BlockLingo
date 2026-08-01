@@ -67,7 +67,11 @@ export function TranslationModelSection({
     : "translation-mode-heading";
 
   return (
-    <section className="settings-section" aria-labelledby={headingId}>
+    <section
+      className="settings-section"
+      id="settings-section-model"
+      aria-labelledby={headingId}
+    >
       <div className="section-heading">
         <span>01</span>
         <div>

@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useRef,
 } from "react";
@@ -7,7 +9,6 @@ import { useLocale } from "./LocaleProvider";
 import { Composer } from "./components/Composer";
 import { ConnectionNotice } from "./components/ConnectionNotice";
 import { MessageFeed } from "./components/MessageFeed";
-import { SettingsDialog } from "./components/SettingsDialog";
 import { SetupNotice } from "./components/SetupNotice";
 import { StationHeader } from "./components/StationHeader";
 import { StationRail } from "./components/StationRail";
@@ -15,7 +16,13 @@ import { ToastRegion } from "./components/ToastRegion";
 import { translate as t } from "./localization";
 import { languageLabel as resolveLanguageLabel } from "./normalizers";
 import { translatesIncoming } from "./translationModes";
+import type { ChatMessage } from "./types";
 import { useBlockLingoApp } from "./useBlockLingoApp";
+
+const SettingsDialog = lazy(async () => {
+  const module = await import("./components/SettingsDialog");
+  return { default: module.SettingsDialog };
+});
 
 export function App() {
   const { locale, toggleLocale } = useLocale();
@@ -27,6 +34,22 @@ export function App() {
       ? t("language.auto")
       : resolveLanguageLabel(code, app.availableLanguages)
   ), [app.availableLanguages, locale]);
+
+  const handleCopyPairingAddress = useCallback(() => {
+    void app.copyPairingAddress();
+  }, [app.copyPairingAddress]);
+
+  const handleRetryConnection = useCallback(() => {
+    void app.retryConnection();
+  }, [app.retryConnection]);
+
+  const handleRetryMessage = useCallback((message: Readonly<ChatMessage>) => {
+    void app.sendMessage(message.text, message.id);
+  }, [app.sendMessage]);
+
+  const handleSubmitMessage = useCallback((text: string) => {
+    void app.sendMessage(text);
+  }, [app.sendMessage]);
 
   const incomingTranslationEnabled = translatesIncoming(
     app.settings.translationMode,
@@ -47,20 +70,19 @@ export function App() {
           station={app.station}
           canManageSettings={app.canManageSettings}
           onToggleLocale={toggleLocale}
-          onCopyPairingAddress={() => void app.copyPairingAddress()}
+          onCopyPairingAddress={handleCopyPairingAddress}
           onOpenSettings={app.openSettings}
         />
 
         <main className="workspace" id="main-content">
           <StationRail
-            station={app.station}
             settings={app.settings}
             languageLabel={languageLabel}
           />
 
           <section className="chat-panel" aria-labelledby="chat-heading">
             <header className="channel-strip">
-              <div>
+              <div className="channel-strip__heading">
                 <span className="channel-strip__label">
                   {t("label.activeChannel")}
                 </span>
@@ -76,25 +98,30 @@ export function App() {
                 className="route-summary"
                 aria-label={t("route.aria")}
               >
-                <span id="route-source">
-                  {incomingTranslationEnabled
-                    ? t("route.anyLanguage")
-                    : t("route.original")}
+                <span className="channel-strip__label">
+                  {t("channel.routeLabel")}
                 </span>
-                <svg viewBox="0 0 32 12" aria-hidden="true">
-                  <path d="M1 6h27M23 1l6 5-6 5" />
-                </svg>
-                <strong id="route-destination">
-                  {incomingTranslationEnabled
-                    ? userLanguage
-                    : t("route.unchanged")}
-                </strong>
+                <span className="route-summary__path">
+                  <span id="route-source">
+                    {incomingTranslationEnabled
+                      ? t("route.anyLanguage")
+                      : t("route.original")}
+                  </span>
+                  <span className="route-summary__separator" aria-hidden="true">
+                    →
+                  </span>
+                  <strong id="route-destination">
+                    {incomingTranslationEnabled
+                      ? userLanguage
+                      : t("route.unchanged")}
+                  </strong>
+                </span>
               </div>
             </header>
 
             <ConnectionNotice
               connection={app.connection}
-              onRetry={() => void app.retryConnection()}
+              onRetry={handleRetryConnection}
             />
 
             <SetupNotice
@@ -113,9 +140,7 @@ export function App() {
               composerInputRef={composerInputRef}
               forceScrollVersion={app.forceScrollVersion}
               onOpenSettings={app.openSettings}
-              onRetry={(message) => {
-                void app.sendMessage(message.text, message.id);
-              }}
+              onRetry={handleRetryMessage}
             />
 
             <Composer
@@ -124,25 +149,29 @@ export function App() {
               canManageSettings={app.canManageSettings}
               translationMode={app.settings.translationMode}
               targetLanguage={targetLanguage}
-              onSubmit={(text) => void app.sendMessage(text)}
+              onSubmit={handleSubmitMessage}
               onConfigure={app.openSettings}
             />
           </section>
         </main>
       </div>
 
-      <SettingsDialog
-        open={app.settingsOpen}
-        api={app.api}
-        settings={app.settings}
-        availableModels={app.availableModels}
-        availableLanguages={app.availableLanguages}
-        canManageSettings={app.canManageSettings}
-        onClose={app.closeSettings}
-        onSettingsApplied={app.applySettings}
-        onRefreshBootstrap={app.refreshBootstrap}
-        onShowToast={app.showToast}
-      />
+      {app.settingsOpen ? (
+        <Suspense fallback={null}>
+          <SettingsDialog
+            open
+            api={app.api}
+            settings={app.settings}
+            availableModels={app.availableModels}
+            availableLanguages={app.availableLanguages}
+            canManageSettings={app.canManageSettings}
+            onClose={app.closeSettings}
+            onSettingsApplied={app.applySettings}
+            onRefreshBootstrap={app.refreshBootstrap}
+            onShowToast={app.showToast}
+          />
+        </Suspense>
+      ) : null}
 
       <ToastRegion
         toasts={app.toasts}
