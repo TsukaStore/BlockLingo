@@ -207,7 +207,14 @@ public final class TermGlossary {
             return false;
         }
         String trimmed = name.strip();
-        if (trimmed.length() < MIN_OTHER_NEEDLE) {
+        if (trimmed.isEmpty()) {
+            return false;
+        }
+        // Single-character CJK-only terms are legitimate ("弓", "剑") but a
+        // lone ASCII letter or digit is too noisy to inject into the prompt.
+        boolean shortCjkOnly = trimmed.codePointCount(0, trimmed.length()) == 1
+            && trimmed.codePointAt(0) > 0xFF;
+        if (!shortCjkOnly && trimmed.codePointCount(0, trimmed.length()) < MIN_OTHER_NEEDLE) {
             return false;
         }
         if (trimmed.indexOf('%') >= 0) {
@@ -220,46 +227,49 @@ public final class TermGlossary {
     }
 
     private static void addNeedles(List<Needle> needles, String name, String pairId) {
-        if (!isUsableName(name)) {
+        String trimmed = name.strip();
+        if (!isUsableName(trimmed)) {
             return;
         }
-        boolean latin = isLatinNeedle(name);
+        boolean latin = isLatinNeedle(trimmed);
         if (latin) {
-            String lower = name.toLowerCase(Locale.ROOT);
-            if (name.indexOf(' ') < 0 && lower.length() < MIN_LATIN_NEEDLE) {
+            String lower = trimmed.toLowerCase(Locale.ROOT);
+            if (trimmed.indexOf(' ') < 0 && lower.length() < MIN_LATIN_NEEDLE) {
                 return;
             }
             if (LATIN_DENYLIST.contains(lower)) {
                 return;
             }
-            needles.add(new Needle(name, true, pairId));
-        } else {
-            if (name.codePointCount(0, name.length()) < MIN_OTHER_NEEDLE) {
-                return;
-            }
-            needles.add(new Needle(name, false, pairId));
+            needles.add(new Needle(trimmed, true, pairId));
+            return;
         }
+        // Non-Latin: single code point is acceptable for CJK-only names ("弓",
+        // "剑"); otherwise require at least MIN_OTHER_NEEDLE to avoid noise.
+        int codePoints = trimmed.codePointCount(0, trimmed.length());
+        boolean cjkSingle = codePoints == 1 && trimmed.codePointAt(0) > 0xFF;
+        if (!cjkSingle && codePoints < MIN_OTHER_NEEDLE) {
+            return;
+        }
+        needles.add(new Needle(trimmed, false, pairId));
     }
 
     private static boolean isLatinNeedle(String name) {
+        boolean hasLetter = false;
         for (int index = 0; index < name.length(); ) {
             int codePoint = name.codePointAt(index);
-            if (Character.isLetter(codePoint) && codePoint > 0xFF) {
+            if (Character.isLetter(codePoint)) {
+                if (codePoint > 0xFF) {
+                    return false;
+                }
+                hasLetter = true;
+            } else if (!Character.isDigit(codePoint)
+                && !Character.isWhitespace(codePoint)
+                && codePoint != '\'' && codePoint != '-' && codePoint != '.') {
                 return false;
             }
             index += Character.charCount(codePoint);
         }
-        // Prefer word-boundary matching when the name is mostly ASCII letters/digits/spaces.
-        for (int index = 0; index < name.length(); ) {
-            int codePoint = name.codePointAt(index);
-            if (Character.isLetterOrDigit(codePoint) || Character.isWhitespace(codePoint)
-                || codePoint == '\'' || codePoint == '-' || codePoint == '.') {
-                index += Character.charCount(codePoint);
-                continue;
-            }
-            return false;
-        }
-        return name.chars().anyMatch(Character::isLetter);
+        return hasLetter;
     }
 
     private static int indexOf(String text, String lowerText, Needle needle, int from) {
@@ -276,10 +286,37 @@ public final class TermGlossary {
         if (start > 0 && isWordChar(text.codePointBefore(start))) {
             return false;
         }
-        if (end < text.length() && isWordChar(text.codePointAt(end))) {
+        if (end >= text.length()) {
+            return true;
+        }
+        int next = text.codePointAt(end);
+        if (!isWordChar(next)) {
+            return true;
+        }
+        return isAllowedLatinSuffix(text, end, next);
+    }
+
+    private static boolean isAllowedLatinSuffix(String text, int end, int next) {
+        if (next == '\'') {
+            // "Creeper's" / "Creepers'" : allow trailing "'s" or "s'" forms.
+            if (end + 1 < text.length()) {
+                int follow = text.codePointAt(end + 1);
+                return (follow == 's' || follow == 'S')
+                    && (end + 2 >= text.length() || !isWordChar(text.codePointAt(end + 2)));
+            }
             return false;
         }
-        return true;
+        if (next == 's' || next == 'S') {
+            // "Ender Pearls" / "creepers" : plural suffix allowed.
+            return end + 1 >= text.length() || !isWordChar(text.codePointAt(end + 1));
+        }
+        if ((next == 'e' || next == 'E')
+            && end + 1 < text.length()) {
+            int follow = text.codePointAt(end + 1);
+            return (follow == 's' || follow == 'S')
+                && (end + 2 >= text.length() || !isWordChar(text.codePointAt(end + 2)));
+        }
+        return false;
     }
 
     private static boolean isWordChar(int codePoint) {
