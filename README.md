@@ -101,7 +101,7 @@ The command prints the usable LAN URLs. Non-loopback clients are always forced i
 ### Install
 
 1. Install Fabric Loader and Fabric API for Minecraft 26.2.
-2. Copy `build/libs/blocklingo-0.3.0.jar` into the client instance's `mods` directory.
+2. Drop the BlockLingo runtime JAR from the [latest release](https://github.com/TsukaStore/BlockLingo/releases/latest) into the client instance's `mods` directory. When building from source, the JAR is written to `build/libs/`.
 3. Start Minecraft. No server-side installation is required.
 
 The packaged icon is declared in `fabric.mod.json` and appears in compatible mod-list interfaces such as Mod Menu.
@@ -233,7 +233,7 @@ BLOCKLINGO_PREVIEW_HOST=0.0.0.0 pnpm dev:web
 ### 安装
 
 1. 为 Minecraft 26.2 安装 Fabric Loader 和 Fabric API。
-2. 将 `build/libs/blocklingo-0.3.0.jar` 放入客户端实例的 `mods` 目录。
+2. 从 [最新 Release](https://github.com/TsukaStore/BlockLingo/releases/latest) 下载 BlockLingo 运行时 JAR，放入客户端实例的 `mods` 目录。从源码构建时产物会写入 `build/libs/`。
 3. 启动 Minecraft；服务器端无需安装。
 
 图标已通过 `fabric.mod.json` 打包配置，会显示在 Mod Menu 等兼容的 Mod 列表界面中。
